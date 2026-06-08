@@ -60,7 +60,7 @@ async def query(req: QueryRequest):
     context = "\n\n".join(chunks)
 
     response = client.chat.completions.create(
-        model="llama-3.1-8b-instant",
+        model="llama-3.1-70b-versatile",
         messages=[{"role": "user", "content": f"""You are a strict document assistant. Answer ONLY from the context below.
 If the exact answer is NOT present in the context, say exactly: "This information is not in the uploaded document."
 Do NOT use any outside knowledge. Do NOT guess.
