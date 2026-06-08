@@ -4,8 +4,13 @@ from pydantic import BaseModel
 import uuid
 import PyPDF2
 import io
+import os
+from dotenv import load_dotenv
+from groq import Groq
 from embedder import embed, chunk_text
 from store import add_document, query_similar
+
+load_dotenv()
 
 app = FastAPI()
 
@@ -16,21 +21,22 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
+client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+
 async def extract_text(file: UploadFile) -> str:
     content = await file.read()
     if file.filename.endswith(".pdf"):
         reader = PyPDF2.PdfReader(io.BytesIO(content))
         return " ".join(page.extract_text() for page in reader.pages)
-    # Try encodings in order until one works and returns actual text
     for encoding in ["utf-8-sig", "utf-16", "utf-8", "latin-1"]:
         try:
             text = content.decode(encoding).strip()
-            if text:  # only accept if we got actual content
+            if text:
                 return text
         except (UnicodeDecodeError, Exception):
             continue
     return ""
-@app.post("/upload")
+
 @app.post("/upload")
 async def upload(file: UploadFile = File(...)):
     text = await extract_text(file)
@@ -52,8 +58,26 @@ async def query(req: QueryRequest):
     q_embedding = embed([req.question])[0]
     chunks = query_similar(q_embedding, top_k=5)
     context = "\n\n".join(chunks)
+
+    response = client.chat.completions.create(
+        model="llama-3.1-8b-instant",
+        messages=[{"role": "user", "content": f"""You are a strict document assistant. Answer ONLY from the context below.
+If the exact answer is NOT present in the context, say exactly: "This information is not in the uploaded document."
+Do NOT use any outside knowledge. Do NOT guess.
+
+Context:
+{context}
+
+Question: {req.question}
+
+Answer:"""}],
+        max_tokens=512
+    )
+
+    answer = response.choices[0].message.content
+
     return {
-        "answer": f"Based on your knowledge base:\n\n{context[:800]}",
+        "answer": answer,
         "sources": chunks
     }
 
